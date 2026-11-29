@@ -1,19 +1,22 @@
 from dataclasses import dataclass
 import torch
 from dataset import load_data, train_val_split, get_batch
-from model import BigramModel
+from model import BigramModel, GPT
 
 
 @dataclass
 class Config:
     data_path: str = "./data/input.txt"
     batch_size: int = 32
-    block_size: int = 8
+    block_size: int = 32
     max_steps: int = 5000
-    lr: float = 1e-2
+    lr: float = 1e-3
     eval_interval: int = 500
     eval_iters: int = 200
     seed: int = 1337
+    n_embd : int = 64
+    n_head : int = 4
+    n_layer : int = 4
 
 
 @torch.no_grad()
@@ -55,12 +58,18 @@ def main():
     tokenizer, data = load_data(cfg.data_path)
     train_data, val_data = train_val_split(data)
 
-    model = BigramModel(tokenizer.vocab_size).to(device)
+    model = GPT(tokenizer.vocab_size,cfg.n_embd,cfg.n_head,cfg.n_layer,cfg.block_size).to(device)
+    nbr_param = sum(p.numel() for p in model.parameters())
+    print("Nombre des parametres : ",nbr_param)
+
     train(model, train_data, val_data, cfg, device)
 
     start = torch.zeros((1, 1), dtype=torch.long, device=device)
-    print(tokenizer.decode(model.generate(start, 300)[0].tolist()))
 
+    print(tokenizer.decode(model.generate(start, 500)[0].tolist()))
+
+    if device == "cuda":
+        print(f"Mémoire GPU max : {torch.cuda.max_memory_allocated() / 1024**3:.2f} Go")
 
 if __name__ == "__main__":
     main()
