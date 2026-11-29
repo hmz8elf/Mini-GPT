@@ -63,10 +63,58 @@ class FeedForward(nn.Module) :
     def __init__(self, n_embd) :
         super().__init__()
         self.sequentiel = nn.Sequential(
-            nn.Linear(n_embd,4* n_embd), nn.ReLu(),
+            nn.Linear(n_embd,4* n_embd), nn.ReLU(),
             nn.Linear(4*n_embd,n_embd))
     
     def forward(self, X) :
         return self.sequentiel(X)
 
 
+class Block(nn.Module) :
+    def __init__(self,n_embd, n_head, block_size) :
+        super().__init__()
+        self.mha = MultiHeadAttention(n_embd,n_head,block_size)
+        self.feedForward = FeedForward(n_embd)
+        self.layerNorm1 = nn.LayerNorm(n_embd)
+        self.layerNorm2 = nn.LayerNorm(n_embd)
+
+    def forward(self,X) :
+        X = (X + self.mha(self.layerNorm1(X)))
+        return (X + self.feedForward(self.layerNorm2(X)))
+    
+
+class GPT(nn.Module):
+    def __init__(self, vocab_size, n_embd, n_head, n_layer, block_size):
+        super().__init__()                                                  
+        self.tok_emb = nn.Embedding(vocab_size, n_embd)
+        self.pos_emb = nn.Embedding(block_size, n_embd)
+        self.blocks = nn.Sequential(*[Block(n_embd, n_head, block_size)
+                                      for _ in range(n_layer)])                
+        self.ln_f = nn.LayerNorm(n_embd)
+        self.lm_head = nn.Linear(n_embd, vocab_size)                         
+        self.block_size = block_size
+
+    def forward(self, idx, targets=None):
+        B, T = idx.shape
+        x = self.tok_emb(idx)                                   
+        pos = self.pos_emb(torch.arange(T, device=idx.device))  
+        x = x + pos                                             
+        x = self.blocks(x)                                      
+        x = self.ln_f(x)                                        
+        logits = self.lm_head(x)                                
+        if targets is None:
+            return logits, None
+        B, T, C = logits.shape
+        loss = F.cross_entropy(logits.view(B * T, C), targets.view(B * T))
+        return logits, loss
+
+    @torch.no_grad()
+    def generate(self, idx, max_new_tokens):
+        for _ in range(max_new_tokens):
+            idx_cond = idx[:, -self.block_size:]                
+            logits, _ = self(idx_cond)                           
+            logits = logits[:, -1, :]                           
+            probs = F.softmax(logits, dim=-1)
+            idx_next = torch.multinomial(probs, 1)        
+            idx = torch.cat((idx, idx_next), dim=1)        
+        return idx
