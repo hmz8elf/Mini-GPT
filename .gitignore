@@ -224,3 +224,6 @@ __marimo__/
 
 #Data
 *.txt
+
+
+__pycache__/
