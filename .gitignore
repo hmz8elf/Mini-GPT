@@ -227,3 +227,7 @@ __marimo__/
 
 
 __pycache__/
+# MiniGPT
+checkpoints/
+!requirements.txt
+!samples/*.txt

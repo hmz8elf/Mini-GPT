@@ -27,7 +27,7 @@ class BigramModel(nn.Module) :
         return idx
 
 class Head (nn.Module) :
-    def __init__(self, n_embd, head_size , block_size) :
+    def __init__(self, n_embd, head_size , block_size, dropout=0.0) :
         super().__init__()
         self.key = nn.Linear(n_embd,head_size, bias=False)
         self.query = nn.Linear(n_embd,head_size, bias=False)
@@ -35,6 +35,7 @@ class Head (nn.Module) :
         tril= torch.tril(torch.ones((block_size , block_size)))
         self.head_size = head_size
         self.register_buffer("tril",tril )
+        self.dropout = nn.Dropout(dropout)
 
     def forward(self, X) :
         _, T, _ = X.shape
@@ -44,37 +45,40 @@ class Head (nn.Module) :
         S = (Q @ K.transpose(-2,-1)) / m.sqrt(self.head_size)
         S = S.masked_fill(self.tril[:T, :T] == 0 , float("-inf"))
         A = F.softmax(S, dim=-1)
+        A = self.dropout(A)
         return A @ V
 
 class MultiHeadAttention (nn.Module) :
-    def __init__(self, n_embd, n_head,block_size) :
+    def __init__(self, n_embd, n_head,block_size, dropout=0.0) :
         super().__init__()
         assert n_embd % n_head == 0, "n_embd doit être divisible par n_head"
-        self.heads = nn.ModuleList( [Head(n_embd,n_embd // n_head,block_size) for _ in range(n_head)])
+        self.heads = nn.ModuleList( [Head(n_embd,n_embd // n_head,block_size,dropout) for _ in range(n_head)])
         self.proj = nn.Linear(n_embd,n_embd)
+        self.dropout = nn.Dropout(dropout)
 
     def forward(self,X) :
         Y = [ head(X) for head in self.heads ]
         Y = torch.cat(Y, dim =-1)
-        return self.proj(Y)
+        return self.dropout(self.proj(Y))
 
 
 class FeedForward(nn.Module) :
-    def __init__(self, n_embd) :
+    def __init__(self, n_embd, dropout=0.0) :
         super().__init__()
         self.sequentiel = nn.Sequential(
             nn.Linear(n_embd,4* n_embd), nn.ReLU(),
-            nn.Linear(4*n_embd,n_embd))
+            nn.Linear(4*n_embd,n_embd),
+            nn.Dropout(dropout))
     
     def forward(self, X) :
         return self.sequentiel(X)
 
 
 class Block(nn.Module) :
-    def __init__(self,n_embd, n_head, block_size) :
+    def __init__(self,n_embd, n_head, block_size, dropout=0.0) :
         super().__init__()
-        self.mha = MultiHeadAttention(n_embd,n_head,block_size)
-        self.feedForward = FeedForward(n_embd)
+        self.mha = MultiHeadAttention(n_embd,n_head,block_size,dropout)
+        self.feedForward = FeedForward(n_embd,dropout)
         self.layerNorm1 = nn.LayerNorm(n_embd)
         self.layerNorm2 = nn.LayerNorm(n_embd)
 
@@ -84,11 +88,11 @@ class Block(nn.Module) :
     
 
 class GPT(nn.Module):
-    def __init__(self, vocab_size, n_embd, n_head, n_layer, block_size):
+    def __init__(self, vocab_size, n_embd, n_head, n_layer, block_size, dropout=0.0):
         super().__init__()                                                  
         self.tok_emb = nn.Embedding(vocab_size, n_embd)
         self.pos_emb = nn.Embedding(block_size, n_embd)
-        self.blocks = nn.Sequential(*[Block(n_embd, n_head, block_size)
+        self.blocks = nn.Sequential(*[Block(n_embd, n_head, block_size, dropout)
                                       for _ in range(n_layer)])                
         self.ln_f = nn.LayerNorm(n_embd)
         self.lm_head = nn.Linear(n_embd, vocab_size)                         
